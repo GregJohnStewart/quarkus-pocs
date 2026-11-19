@@ -1,0 +1,6 @@
+
+quarkus:
+  container-image:
+    group: test
+    name: chimera
+    tag: latest
