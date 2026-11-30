@@ -1,0 +1,28 @@
+
+quarkus:
+  container-image:
+    group: test
+    name: chimera-tester
+    tag: latest
+
+  rest-client:
+    chimera:
+      url: http://localhost:8091
+
+  grpc:
+    clients:
+      "TestGrpc":
+        host: localhost
+        port: 8092
+
+  otel:
+    metrics:
+      enabled: false
+    exporter:
+      otlp:
+        endpoint: "http://localhost:4317"
+  observability:
+    dev-resources: false
+
+greeting:
+  message: "hello"

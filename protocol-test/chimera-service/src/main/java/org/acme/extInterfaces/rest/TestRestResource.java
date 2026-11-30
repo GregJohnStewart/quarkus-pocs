@@ -1,5 +1,6 @@
 package org.acme.extInterfaces.rest;
 
+import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
@@ -19,6 +20,7 @@ public class TestRestResource {
     @Inject
     RequestCountService countService;
 
+    @WithSpan
     @Path("json")
     @POST
     @Consumes({MediaType.APPLICATION_JSON})

@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_package = "org.acme.extInterfaces.grpc.protoService";
+option java_outer_classname = "TestGrpcProto";
+
+package testGrpc;
+
+service TestGrpc {
+    rpc testGrpc (TestRequest) returns (TestReply) {}
+}
+
+message TestRequest {
+    string label = 1;
+    string longText = 2;
+
+    repeated TestRequest sub = 3;
+
+    repeated string extra = 4;
+}
+
+message TestReply {
+    uint64 count = 1;
+}

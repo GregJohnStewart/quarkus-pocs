@@ -1,0 +1,29 @@
+services:
+  otel:
+    image: docker.io/grafana/otel-lgtm:latest
+    ports:
+      - "3000:3000"
+      - "4317:4317"
+      - "4318:4318"
+  chimera-service:
+    image: localhost/test/chimera:latest
+    ports:
+      - "8091:8080"
+      - "8092:9000"
+    depends_on:
+      - otel
+    environment:
+      quarkus.otel.exporter.otlp.endpoint: "http://otel:4317"
+      QUARKUS_GRPC_SERVER_ENABLE_REFLECTION_SERVICE: "true"
+#  chimera-tester:
+#    image: localhost/test/chimera-tester:latest
+#    ports:
+#      - "8095:8080"
+#    depends_on:
+#      - otel
+#      - chimera-service
+#    environment:
+#      quarkus.otel.exporter.otlp.endpoint: "http://otel:4317"
+#      quarkus.rest-client.chimera.url: "http://chimera-service:8080"
+#      quarkus.grpc.clients.TestGrpc.host: "chimera-service"
+#      quarkus.grpc.clients.TestGrpc.port: "9000"

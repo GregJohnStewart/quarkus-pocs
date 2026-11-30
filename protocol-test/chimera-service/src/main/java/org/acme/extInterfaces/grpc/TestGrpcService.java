@@ -1,5 +1,6 @@
 package org.acme.extInterfaces.grpc;
 
+import io.opentelemetry.instrumentation.annotations.WithSpan;
 import io.quarkus.grpc.GrpcService;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
@@ -16,6 +17,7 @@ public class TestGrpcService implements TestGrpc {
     @Inject
     RequestCountService countService;
 
+    @WithSpan
     @Override
     public Uni<TestReply> testGrpc(TestRequest request) {
         return Uni.createFrom()

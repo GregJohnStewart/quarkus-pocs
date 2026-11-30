@@ -1,0 +1,188 @@
+<html>
+<head>
+    <title>Chimera endpoint tester</title>
+    <style>
+        body, table, td, th {
+            font-family: monospace;
+        }
+        table, th, td {
+            border: 1px solid;
+        }
+        td, th {
+            padding: 2px
+        }
+        tr:hover {
+            background-color: lightgray;
+        }
+        .row-REST_XML {
+            background-color: lightyellow;
+        }
+        .row-REST_JSON {
+            background-color: lightblue;
+        }
+        .row-REST_JSON {
+            background-color: lightsalmon;
+        }
+    </style>
+</head>
+<body>
+<p id="statusDisplay"></p>
+<hr/>
+
+<form id="runTestForm">
+    <button id="doAutomatedButton" type="button">Do Automated</button>
+    <br />
+    <br />
+    <label>Interface:</label>
+    <select id="interfaceInput" name="interface">
+        <option value="REST_XML">Rest / XML</option>
+        <option value="REST_JSON">Rest / Json</option>
+        <option value="GRPC">GRPC</option>
+    </select>
+
+    <br />
+
+    <label>Size Factor:</label>
+    <input id="sizeFactorInput" type="number" min="0" value="0" />
+
+    <br />
+
+    <button type="submit">Submit</button>
+</form>
+<hr />
+<table>
+    <thead>
+        <tr>
+            <th>Type</th>
+            <th>Duration (s)</th>
+            <th>Size Factor</th>
+            <th>Size in Json</th>
+            <th>Num Calls</th>
+            <th>Num Calls Per Second</th>
+            <th>Avg call time (s)</th>
+            <th>Min Call Time (s)</th>
+            <th>Max Call Time (s)</th>
+            <th>Trace ID</th>
+        </tr>
+    </thead>
+    <tbody id="results">
+    </tbody>
+</table>
+
+<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script>
+    let doAutomatedButton = $("#doAutomatedButton");
+    let statusDisplay = $("#statusDisplay");
+    let runTestForm = $("#runTestForm");
+    let runTestFormInputs = $("#runTestForm :input,:button");
+    let interfaceInput = $("#interfaceInput");
+    let sizeFactorInput = $("#sizeFactorInput");
+    let results = $("#results");
+
+    let startupPermutations = [0, 1, 10, 23];
+    let numIterations = 3;
+
+    function formatBytes(bytes, decimals = 2) {
+        if (!+bytes) return '0 Bytes'
+
+        const k = 1024
+        const dm = decimals < 0 ? 0 : decimals
+        const sizes = ['Bytes', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB', 'ZiB', 'YiB']
+
+        const i = Math.floor(Math.log(bytes) / Math.log(k))
+
+        return `${ parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${ sizes[i]}`
+    }
+
+    function setStatus(status = true) {
+        if (status) {
+            statusDisplay.html("👍 Connected");
+        } else {
+            statusDisplay.html("🔥 FAILED to connect");
+        }
+    }
+
+    function startTest() {
+        runTestFormInputs.prop("disabled", true);
+    }
+
+    function endTest() {
+        runTestFormInputs.prop("disabled", false);
+    }
+
+    async function runTest() {
+        console.log("Running test: ", interfaceInput.val(), sizeFactorInput.val());
+
+        startTest();
+
+        await $.get(
+            "/api/runTest",
+            {
+                interface: interfaceInput.val(),
+                sizeFactor: sizeFactorInput.val()
+            }
+        )
+            .done(function (result) {
+                console.log("Completed test: ", result);
+
+                results.append(
+                    $('<tr></tr>')
+                        .addClass('row-'+result.clientInterface)
+                        .append($('<td></td>').text(result.clientInterface))
+                        .append($('<td></td>').text(result.duration))
+                        .append($('<td></td>').text(result.sizeFactor))
+                        .append($('<td></td>').text(formatBytes(result.objJsonSerializedSize)))
+                        .append($('<td></td>').text(result.numRequests))
+                        .append($('<td></td>').text(result.numCallsPerSecond))
+                        .append($('<td></td>').text(result.averageCallTime))
+                        .append($('<td></td>').text(result.minCallTime))
+                        .append($('<td></td>').text(result.maxCallTime))
+                        .append($('<td></td>').text(result.traceId))
+                )
+
+                endTest();
+            })
+            .fail(function (result) {
+                console.log("Error during test: ", result);
+                endTest();
+            })
+    }
+
+    runTestForm.on("submit", async function (event) {
+        event.preventDefault();
+        await runTest();
+    });
+
+    doAutomatedButton.on("click", async function (event) {
+        let interfaces = interfaceInput.find("option").map(function () {
+            return $(this).val();
+        }).get();
+
+
+        for (curSizeFactor of startupPermutations) {
+            for (curInterface of interfaces) {
+                interfaceInput.val(curInterface);
+                sizeFactorInput.val(curSizeFactor);
+
+                for(let i = 0; i < numIterations; i++) {
+                    await runTest();
+                }
+            }
+        }
+    })
+
+    $(document).ready(async function () {
+        $.get("/api/ping")
+            .done(function (result) {
+                console.log(result);
+                setStatus(true);
+            })
+            .fail(function (result) {
+                console.log(result);
+                setStatus(false);
+
+            });
+    });
+</script>
+</body>
+</html>
