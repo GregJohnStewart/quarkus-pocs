@@ -5,23 +5,43 @@
         body, table, td, th {
             font-family: monospace;
         }
+
         table, th, td {
             border: 1px solid;
         }
+
         td, th {
             padding: 2px
         }
+
         tr:hover {
             background-color: lightgray;
         }
+
         .row-REST_XML {
             background-color: lightyellow;
         }
+
         .row-REST_JSON {
             background-color: lightblue;
         }
+
         .row-REST_JSON {
             background-color: lightsalmon;
+        }
+
+        .resultChartsContainer {
+            display: flex;
+            flex-wrap: wrap;
+            width: 100%;
+        }
+
+        .resultChartsContainer div {
+            margin: 10px;
+            padding: 20px;
+            border: 1px solid lightgray;
+            /*height: 400px;*/
+            width: 45%;
         }
     </style>
 </head>
@@ -31,8 +51,8 @@
 
 <form id="runTestForm">
     <button id="doAutomatedButton" type="button">Do Automated</button>
-    <br />
-    <br />
+    <br/>
+    <br/>
     <label>Interface:</label>
     <select id="interfaceInput" name="interface">
         <option value="REST_XML">Rest / XML</option>
@@ -40,36 +60,55 @@
         <option value="GRPC">GRPC</option>
     </select>
 
-    <br />
+    <br/>
 
     <label>Size Factor:</label>
-    <input id="sizeFactorInput" type="number" min="0" value="0" />
+    <input id="sizeFactorInput" type="number" min="0" value="0"/>
 
-    <br />
+    <br/>
 
     <button type="submit">Submit</button>
 </form>
-<hr />
+<hr/>
+<div class="resultChartsContainer">
+    <div>
+        <canvas id="callsPerSecondResultChart"></canvas>
+    </div>
+    <div>
+        <canvas id="diffBetweenXmlGpcCallsPerSecondChart"></canvas>
+    </div>
+    <div>
+        <canvas id="avgCallTimeResultChart"></canvas>
+    </div>
+    <div>
+        <canvas id="diffBetweenXmlGpcAvgCallTimeChart"></canvas>
+    </div>
+    <div>
+        <canvas id="payloadScaleResultChart"></canvas>
+    </div>
+
+</div>
 <table>
     <thead>
-        <tr>
-            <th>Type</th>
-            <th>Duration (s)</th>
-            <th>Size Factor</th>
-            <th>Size in Json</th>
-            <th>Num Calls</th>
-            <th>Num Calls Per Second</th>
-            <th>Avg call time (s)</th>
-            <th>Min Call Time (s)</th>
-            <th>Max Call Time (s)</th>
-            <th>Trace ID</th>
-        </tr>
+    <tr>
+        <th>Type</th>
+        <th>Duration (s)</th>
+        <th>Size Factor</th>
+        <th>Size in Json</th>
+        <th>Num Calls</th>
+        <th>Num Calls Per Second</th>
+        <th>Avg call time (s)</th>
+        <th>Min Call Time (s)</th>
+        <th>Max Call Time (s)</th>
+        <th>Trace ID</th>
+    </tr>
     </thead>
     <tbody id="results">
     </tbody>
 </table>
 
-<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script src="/lib/jquery/3.7.1/jquery.min.js"></script>
+<script src="/lib/chart.js/4.6.2/chart.umd.min.js"></script>
 <script>
     let doAutomatedButton = $("#doAutomatedButton");
     let statusDisplay = $("#statusDisplay");
@@ -79,8 +118,486 @@
     let sizeFactorInput = $("#sizeFactorInput");
     let results = $("#results");
 
-    let startupPermutations = [0, 1, 10, 23];
-    let numIterations = 3;
+    let startupPermutations = [0, 1, 5, 10, 15, 20, 23];
+    let numIterations = 5;
+    let runLength = "PT10S";
+
+
+    const callsPerSecondResultChart = document.getElementById('callsPerSecondResultChart');
+    const diffBetweenXmlGpcCallsPerSecondChart = document.getElementById('diffBetweenXmlGpcCallsPerSecondChart');
+    const avgCallTimeResultChart = document.getElementById('avgCallTimeResultChart');
+    const diffBetweenXmlGpcAvgCallTimeChart = document.getElementById('diffBetweenXmlGpcAvgCallTimeChart');
+    const payloadScaleResultChart = document.getElementById('payloadScaleResultChart');
+
+    /**
+     * {
+     *   "sizeFactor": {
+     *      "<sizeFactor>": {
+     *        sizeHuman: <human readable size>
+     *        size: <real size>
+     *      }
+     *   },
+     *   "stats": {
+     *     "<type>":{
+     *       "<sizeFactor>": {
+     *         "callTimes": []
+     *         "callsPerSeconds": []
+     *         "callTimeAvg": 0
+     *         "callPerSecondAvg": 0
+     *       }
+     *     }
+     *   }
+     * }
+     */
+    function resultsToData() {
+        let output = {
+            "sizeFactor": { },
+            "stats": { }
+        };
+
+        //get data
+        results.find("tr").each((i, curResult) => {
+            let curResultJq = $(curResult);
+            let curSizeFactor = curResultJq.find(".sizeFactor").text();
+            let curType = curResultJq.find(".clientInterface").text();
+            let curAvgCallTime = curResultJq.find(".avgCallTime").text();
+            let curNumCallsPerSecond = curResultJq.find(".numCallsPerSecond").text();
+
+            let curSize = curResultJq.find(".serializedJsonSize").data("size");
+            let curSizeHuman = curResultJq.find(".serializedJsonSize").text();
+
+            if (!Object.hasOwn(output.sizeFactor, curSizeFactor)) {
+                output.sizeFactor[curSizeFactor] = {
+                    sizeHuman: curSizeHuman,
+                    size: curSize
+                };
+            }
+
+            if (!Object.hasOwn(output.stats, curType)) {
+                output.stats[curType] = {
+                };
+            }
+
+            if (!Object.hasOwn(output.stats[curType], curSizeFactor)) {
+                output.stats[curType][curSizeFactor] = {
+                    callTimes: [],
+                    callsPerSeconds: [],
+                    callTimeAvg: 0,
+                    callPerSecondAvg: 0
+                };
+            }
+
+            output.stats[curType][curSizeFactor].callTimes.push(Number(curAvgCallTime));
+            output.stats[curType][curSizeFactor].callsPerSeconds.push(Number(curNumCallsPerSecond));
+        });
+
+        //compute averages
+        for (const [curType, curSizesData] of Object.entries(output.stats)) {
+            for (const [curSize, curSizeData] of Object.entries(curSizesData)) {
+                curSizeData.callTimeAvg = curSizeData.callTimes.reduce((sum, current) => sum + current, 0) / curSizeData.callTimes.length;
+                curSizeData.callPerSecondAvg = curSizeData.callsPerSeconds.reduce((sum, current) => sum + current, 0) / curSizeData.callsPerSeconds.length;
+            }
+        }
+
+
+
+        console.log("Data from table: ", output);
+        return output;
+    }
+
+    function typeToColor(type){
+        switch (type){
+            case"REST_XML":
+                return '#cccc00';
+            case"REST_JSON":
+                return 'lightsalmon';
+            case"GRPC":
+                return 'blue';
+        }
+        return 'black';
+    }
+
+    function diffBetween(one, two) {
+        return one - two;
+    }
+
+    function updateChart() {
+        {
+            let existingChart = Chart.getChart(callsPerSecondResultChart);
+            if (existingChart) {
+                existingChart.destroy();
+            }
+            existingChart = Chart.getChart(diffBetweenXmlGpcCallsPerSecondChart);
+            if (existingChart) {
+                existingChart.destroy();
+            }
+            existingChart = Chart.getChart(avgCallTimeResultChart);
+            if (existingChart) {
+                existingChart.destroy();
+            }
+            existingChart = Chart.getChart(diffBetweenXmlGpcAvgCallTimeChart);
+            if (existingChart) {
+                existingChart.destroy();
+            }
+            existingChart = Chart.getChart(payloadScaleResultChart);
+            if (existingChart) {
+                existingChart.destroy();
+            }
+        }
+
+        let tableData = resultsToData();
+
+        let labels = Object.keys(tableData.stats[Object.keys(tableData.stats)[0]]);
+
+        let callsPerSecondData = {
+            labels: labels,
+            datasets: []
+        };
+        let diffBetweenGrpcXmlCallsPerSecondData = {
+            labels: labels,
+            datasets: []
+        };
+        let avgCallTimeData = {
+            labels: labels,
+            datasets: []
+        };
+        let diffBetweenGrpcXmlAvgCallTimeData = {
+            labels: labels,
+            datasets: []
+        };
+        let payloadScaleData = {
+            labels: labels,
+            datasets: []
+        };
+
+        for (const [curType, curSizesData] of Object.entries(tableData.stats)) {
+
+            let curCallsPerSecondDataset = {
+                label: curType,
+                data: [],
+                fill: false,
+                borderColor: typeToColor(curType),
+                tension: 0.1
+            };
+            let curAvgCallTimeDataset = {
+                label: curType,
+                data: [],
+                fill: false,
+                borderColor: typeToColor(curType),
+                tension: 0.1
+            };
+            for (const [curSize, curSizeData] of Object.entries(curSizesData)) {
+                curCallsPerSecondDataset.data.push(curSizeData.callPerSecondAvg);
+                curAvgCallTimeDataset.data.push(curSizeData.callTimeAvg);
+            }
+
+            avgCallTimeData.datasets.push(curAvgCallTimeDataset);
+            callsPerSecondData.datasets.push(curCallsPerSecondDataset);
+        }
+
+        { //difference datasets
+            let diffAvgCallTimeDataset = {
+                label: "Difference (seconds)",
+                data: [],
+                fill: false,
+                // borderColor: typeToColor(curType),
+                tension: 0.1
+            };
+            let diffAvgCallsPerSecondDataset = {
+                label: "Difference (calls/second)",
+                data: [],
+                fill: false,
+                // borderColor: typeToColor(curType),
+                tension: 0.1
+            };
+
+            let diffData = { };
+
+            for (const [curType, curSizesData] of Object.entries(tableData.stats)) {
+                if (curType !== "REST_XML" && curType !== "GRPC") {
+                    continue;
+                }
+
+                for (const [curSize, curSizeData] of Object.entries(curSizesData)) {
+                    if (!Object.hasOwn(diffData, curSize)) {
+                        diffData[curSize] = { };
+                    }
+                    if (!Object.hasOwn(diffData[curSize], curType)) {
+                        diffData[curSize][curType] = { };
+                    }
+
+                    diffData[curSize][curType].callTimeAvg = curSizeData.callTimeAvg;
+                    diffData[curSize][curType].callPerSecondAvg = curSizeData.callPerSecondAvg;
+                }
+            }
+
+            for (const [curSize, curSizesData] of Object.entries(diffData)) {
+
+                let grpcCallTimeAvg = undefined;
+                let grpcCallPerSecondAvg = undefined;
+                let xmlCallTimeAvg = undefined;
+                let xmlCallPerSecondAvg = undefined;
+                for (const [curType, curAvgData] of Object.entries(curSizesData)) {
+                    if(curType === "REST_XML") {
+                        xmlCallTimeAvg = curAvgData.callTimeAvg;
+                        xmlCallPerSecondAvg = curAvgData.callPerSecondAvg;
+                    }
+                    if(curType === "GRPC") {
+                        grpcCallTimeAvg = curAvgData.callTimeAvg;
+                        grpcCallPerSecondAvg = curAvgData.callPerSecondAvg;
+                    }
+                }
+                if(
+                    grpcCallTimeAvg === undefined ||
+                    grpcCallPerSecondAvg === undefined ||
+                    xmlCallTimeAvg === undefined ||
+                    xmlCallPerSecondAvg === undefined
+                ) {
+                    break;
+                }
+                diffAvgCallTimeDataset.data.push(diffBetween(grpcCallTimeAvg, xmlCallTimeAvg));
+                diffAvgCallsPerSecondDataset.data.push(diffBetween(grpcCallPerSecondAvg, xmlCallPerSecondAvg));
+            }
+
+            diffBetweenGrpcXmlAvgCallTimeData.datasets.push(diffAvgCallTimeDataset);
+            diffBetweenGrpcXmlCallsPerSecondData.datasets.push(diffAvgCallsPerSecondDataset);
+        }
+
+        let sizeDataset = {
+            label: "Size (bytes)",
+            data: [],
+            fill: false,
+            // borderColor: typeToColor(curType),
+            tension: 0.1
+        };
+        for (const [curFactor, curSize] of Object.entries(tableData.sizeFactor)) {
+            sizeDataset.data.push(curSize.size);
+        }
+        payloadScaleData.datasets.push(sizeDataset);
+
+
+        new Chart(callsPerSecondResultChart, {
+            type: 'line',
+            data: callsPerSecondData,
+            options: {
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Calls Per Second (Higher is better)',
+                        font: {
+                            size: 18
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        text: "Calls Per Second",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Calls Per Second',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    },
+                    x: {
+                        text: "Scaling Factor",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Scaling Factor',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        new Chart(diffBetweenXmlGpcCallsPerSecondChart, {
+            type: 'line',
+            data: diffBetweenGrpcXmlCallsPerSecondData,
+            options: {
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'GRPC vs XML Comparison - Calls Per Second',
+                        font: {
+                            size: 18
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        text: "Calls Per Second Diff",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Calls Per Second Diff',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    },
+                    x: {
+                        text: "Scaling Factor",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Scaling Factor',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        new Chart(avgCallTimeResultChart, {
+            type: 'line',
+            data: avgCallTimeData,
+            options: {
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Average Call Time (Lower is better)',
+                        font: {
+                            size: 18
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        text: "Avg Call Time",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Avg Call Time (in seconds)',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    },
+                    x: {
+                        text: "Scaling Factor",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Scaling Factor',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        new Chart(diffBetweenXmlGpcAvgCallTimeChart, {
+            type: 'line',
+            data: diffBetweenGrpcXmlAvgCallTimeData,
+            options: {
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'GRPC vs XML Comparison - Average Call Time',
+                        font: {
+                            size: 18
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        text: "Avg Call Time",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Avg Call Time Diff (in seconds)',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    },
+                    x: {
+                        text: "Scaling Factor",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Scaling Factor',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        new Chart(payloadScaleResultChart, {
+            type: 'line',
+            data: payloadScaleData,
+            options: {
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Payload Data Size',
+                        font: {
+                            size: 18
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        text: "Size",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Size (Bytes)',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    },
+                    x: {
+                        text: "Scaling Factor",
+                        display: true,
+                        title: {
+                            display: true,
+                            text: 'Scaling Factor',
+                            color: '#333',
+                            font: {
+                                size: 14,
+                                weight: 'bold'
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+    }
 
     function formatBytes(bytes, decimals = 2) {
         if (!+bytes) return '0 Bytes'
@@ -119,26 +636,31 @@
             "/api/runTest",
             {
                 interface: interfaceInput.val(),
-                sizeFactor: sizeFactorInput.val()
+                sizeFactor: sizeFactorInput.val(),
+                duration: runLength
             }
         )
             .done(function (result) {
                 console.log("Completed test: ", result);
-
                 results.append(
                     $('<tr></tr>')
-                        .addClass('row-'+result.clientInterface)
-                        .append($('<td></td>').text(result.clientInterface))
-                        .append($('<td></td>').text(result.duration))
-                        .append($('<td></td>').text(result.sizeFactor))
-                        .append($('<td></td>').text(formatBytes(result.objJsonSerializedSize)))
-                        .append($('<td></td>').text(result.numRequests))
-                        .append($('<td></td>').text(result.numCallsPerSecond))
-                        .append($('<td></td>').text(result.averageCallTime))
-                        .append($('<td></td>').text(result.minCallTime))
-                        .append($('<td></td>').text(result.maxCallTime))
+                        .addClass('row-' + result.clientInterface)
+                        .append($('<td class="clientInterface"></td>').text(result.clientInterface))
+                        .append($('<td class="duration"></td>').text(result.duration))
+                        .append($('<td class="sizeFactor"></td>').text(result.sizeFactor))
+                        .append($('<td class="serializedJsonSize"></td>')
+                            .text(formatBytes(result.objJsonSerializedSize))
+                            .data("size", result.objJsonSerializedSize)
+                        )
+                        .append($('<td class="numRequests"></td>').text(result.numRequests))
+                        .append($('<td class="numCallsPerSecond"></td>').text(result.numCallsPerSecond))
+                        .append($('<td class="avgCallTime"></td>').text(result.averageCallTime))
+                        .append($('<td class="minCallTime"></td>').text(result.minCallTime))
+                        .append($('<td class="maxCallTime"></td>').text(result.maxCallTime))
                         .append($('<td></td>').text(result.traceId))
                 )
+
+                updateChart();
 
                 endTest();
             })
@@ -164,7 +686,7 @@
                 interfaceInput.val(curInterface);
                 sizeFactorInput.val(curSizeFactor);
 
-                for(let i = 0; i < numIterations; i++) {
+                for (let i = 0; i < numIterations; i++) {
                     await runTest();
                 }
             }
@@ -183,6 +705,7 @@
 
             });
     });
+
 </script>
 </body>
 </html>
